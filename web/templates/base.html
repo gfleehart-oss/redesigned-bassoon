@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Freight{% endblock %} - PalletQuote</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil+Display:wght@800&family=Public+Sans:wght@400;600;700&display=swap">
+  <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <header class="top">
+    <div class="wrap {{ self.wrap_class() }}">
+      <a class="brand" href="{{ url_for('quotes.home') }}">
+        <span class="wordmark">PalletQuote</span></a>
+      {% if g.user %}
+        <button type="button" class="menu-button" data-menu aria-expanded="false">Menu</button>
+        <nav aria-label="Main">
+        <a href="{{ url_for('quotes.home') }}"{% if request.endpoint == 'quotes.home' %} aria-current="page"{% endif %}>New quote</a>
+        <a href="{{ url_for('customers.listing') }}"{% if (request.blueprint == 'customers') %} aria-current="page"{% endif %}>Customers</a>
+        <a href="{{ url_for('skus.listing') }}"{% if (request.blueprint == 'skus') %} aria-current="page"{% endif %}>SKUs</a>
+        {% if g.user['is_admin'] %}<a href="{{ url_for('auth.users') }}"{% if request.endpoint == 'auth.users' %} aria-current="page"{% endif %}>People</a>{% endif %}
+        <form method="post" action="{{ url_for('auth.logout') }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="linklike" type="submit">Sign out {{ g.user['name'] }}</button>
+        </form>
+        </nav>
+      {% endif %}
+    </div>
+  </header>
+  <main class="wrap {% block wrap_class %}{% endblock %}">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <ul class="flashes" role="status">
+          {% for category, message in messages %}<li class="{{ category }}">{{ message }}</li>{% endfor %}
+        </ul>
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

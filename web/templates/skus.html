@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}SKUs{% endblock %}
+{% block content %}
+<section>
+  <h2>SKU master</h2>
+  <p>Case size and weight for every product we ship. The pallet builder never guesses: an order with a SKU that is not here, or has a zero size or weight, cannot be quoted. A shipping-data sheet can be uploaded as it is. A row with a blank case length, width, height, or weight is left out, and the unit size is not used as the case.</p>
+  <div class="actions">
+    <a class="button" href="{{ url_for('skus.edit') }}">Add a SKU</a>
+    <form method="get" class="search"><label for="q" class="hint">Search</label>
+      <input id="q" name="q" type="text" value="{{ term }}"><button class="quiet" type="submit">Search</button></form>
+  </div>
+  {% if skus %}
+  <div class="scroll"><table class="stack">
+    <thead><tr><th>SKU</th><th>Name</th><th class="num">L x W x H (in)</th><th class="num">Case lb</th><th class="num">Units</th><th>Notes</th><th></th></tr></thead>
+    <tbody>
+    {% for s in skus %}
+      <tr>
+        <td>{{ s['sku'] }}</td><td data-label="Name">{{ s['name'] }}</td>
+        <td class="num" data-label="L x W x H (in)">{% if s['length_in'] is not none and s['width_in'] is not none and s['height_in'] is not none %}{{ '%g' % s['length_in'] }} x {{ '%g' % s['width_in'] }} x {{ '%g' % s['height_in'] }}{% else %}&mdash;{% endif %}</td>
+        <td class="num" data-label="Case lb">{% if s['weight_lb'] is not none %}{{ '%g' % s['weight_lb'] }}{% else %}&mdash;{% endif %}</td>
+        <td class="num" data-label="Units">{% if s['units_per_case'] is not none %}{{ s['units_per_case'] }}{% else %}&mdash;{% endif %}</td>
+        <td>
+          {% if s['ship_mode'] == 'bulk_load' %}<span class="tag">Bulk load</span> {% endif %}
+          {% if s['note'] %}<span class="hint">{{ s['note'] }}</span> {% endif %}
+          {% if s['fragile'] %}<span class="tag caution">Fragile</span> {% endif %}
+          {% if not s['stackable'] %}<span class="tag caution">Do not stack</span> {% endif %}
+          {% if s['upright_only'] %}<span class="tag">Upright</span> {% endif %}
+          {% if s['nmfc_class'] %}<span class="tag">Class {{ s['nmfc_class'] }}</span> {% endif %}
+          {% if s['layer_count'] %}<span class="tag">{{ s['layer_count'] }} layers</span> {% endif %}
+          {% if s['family'] %}<span class="tag">{{ s['family'] }}</span> {% endif %}
+          {% if s['cold_chain'] == 1 %}<span class="tag caution">Refrigerated (Reefer)</span> {% endif %}
+          {% if s['cold_chain'] == 0 %}<span class="tag">Dry freight</span> {% endif %}
+          {% if s['pallet_length_in'] %}<span class="tag">Pallet {{ '%g' % s['pallet_length_in'] }}x{{ '%g' % s['pallet_width_in'] }}</span>{% endif %}
+        </td>
+        <td><a href="{{ url_for('skus.edit', sku=s['sku']) }}">Edit</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">{% if term %}No SKU matches "{{ term }}".{% else %}No SKUs yet. Add one, or load a spreadsheet below.{% endif %}</p>
+  {% endif %}
+</section>
+<section>
+  <h2>Load SKUs from a spreadsheet</h2>
+  <p>Save the sheet as CSV. Required columns: sku, length_in, width_in, height_in, weight_lb. Optional: name, units_per_case, cases_per_pallet, cases_per_layer, nmfc_class, fragile, stackable, upright_only, orientation, pallet_length_in, pallet_width_in{% if wbs_profile %}, layer_count, family{% endif %}, cold_chain, reefer. cold_chain is refrigerated, dry, or blank. A blank cold_chain cell stays unset. A reefer value of 1 marks that SKU refrigerated, and a blank reefer cell means dry. A sheet without either column leaves a saved flag alone. A product name is not a choice.{% if wbs_profile %} A 12oz order code uses two rows, one with layer_count 10 and one with 11, and the same family.{% endif %} If any row has a problem nothing is loaded, and each problem is listed.</p>
+  <form method="post" action="{{ url_for('skus.import_csv') }}" enctype="multipart/form-data" data-busy="Loading SKUs...">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="field"><label for="file">CSV file</label><input id="file" name="file" type="file" accept=".csv,text/csv"></div>
+    <button type="submit">Load SKUs</button>
+  </form>
+</section>
+{% endblock %}

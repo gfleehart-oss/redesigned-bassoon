@@ -1,0 +1,6 @@
+dimensions,weight,class
+48x40x60x1,800,70
+48x40x48x2,"1,200",65
+not a size,500,100
+56x44x72x1,900,85
+48x40x60,400,50

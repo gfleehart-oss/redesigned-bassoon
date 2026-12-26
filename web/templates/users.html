@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}People{% endblock %}
+{% block content %}
+<section>
+  <h2>People with a sign-in</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td>{{ u['name'] }}</td><td>{{ u['email'] }}</td>
+        <td>{{ 'Admin' if u['is_admin'] else 'Sales' }}</td>
+        <td>{% if u['active'] %}<span class="tag ok">Active</span>{% else %}<span class="tag stop">Disabled</span>{% endif %}</td>
+        <td>
+          {% if u['id'] != g.user['id'] %}
+          <form method="post">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <input type="hidden" name="user_id" value="{{ u['id'] }}">
+            <input type="hidden" name="action" value="{{ 'disable' if u['active'] else 'enable' }}">
+            <button class="linklike" type="submit">{{ 'Disable' if u['active'] else 'Enable' }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+<section>
+  <h2>Add a person</h2>
+  <form method="post" class="grid">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="create">
+    <div class="field"><label for="n">Name</label><input id="n" name="name" type="text" required></div>
+    <div class="field"><label for="e">Email</label><input id="e" name="email" type="email" required></div>
+    <div class="field"><label for="p">Password <span class="hint">10 characters or more</span></label>
+      <input id="p" name="password" type="password" autocomplete="new-password" minlength="10" required></div>
+    <div class="field"><label class="check"><input type="checkbox" name="is_admin" value="1"> Can add and disable people</label></div>
+    <div><button type="submit">Add person</button></div>
+  </form>
+</section>
+{% endblock %}

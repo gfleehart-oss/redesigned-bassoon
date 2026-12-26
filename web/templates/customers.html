@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<section>
+  <h2>Customers</h2>
+  <form method="get" action="{{ url_for('customers.listing') }}">
+    <div class="field"><label for="q">Find a customer <span class="hint">Name, company, city, or ZIP</span></label>
+      <input id="q" name="q" type="text" value="{{ term }}"></div>
+    <button type="submit">Search</button>
+  </form>
+  {% if customers %}
+  <div class="scroll"><table>
+    <thead><tr><th>Name</th><th>City</th><th>ZIP</th><th>Delivery needs</th></tr></thead>
+    <tbody>
+    {% for row in customers %}
+      <tr>
+        <td><a href="{{ url_for('customers.listing', id=row['id']) }}">{{ row['name'] }}</a></td>
+        <td>{{ row['city'] }}</td>
+        <td>{{ row['zip'] }}</td>
+        <td>{% for code, text in accessorial_choices if code in accessorials_of(row) %}{{ text }}{{ ', ' if not loop.last }}{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="muted">No customers yet. Save one below, or start a quote and save the ship-to there.</p>
+  {% endif %}
+</section>
+<section>
+  <h2>{% if form.id %}Edit {{ form.name }}{% else %}New customer{% endif %}</h2>
+  <form method="post" action="{{ url_for('customers.save') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    {% if form.id %}<input type="hidden" name="id" value="{{ form.id }}">{% endif %}
+    <div class="grid">
+      <div class="field"><label for="customer_name">Customer name</label>
+        <input id="customer_name" name="customer_name" type="text" required value="{{ form.name }}"></div>
+      <div class="field"><label for="company">Company</label>
+        <input id="company" name="company" type="text" value="{{ form.company }}"></div>
+      <div class="field"><label for="contact_name">Contact name</label>
+        <input id="contact_name" name="contact_name" type="text" value="{{ form.contact_name }}"></div>
+      <div class="field"><label for="phone">Phone</label>
+        <input id="phone" name="phone" type="text" value="{{ form.phone }}"></div>
+      <div class="field"><label for="email">Email <span class="hint">optional</span></label>
+        <input id="email" name="email" type="email" value="{{ form.email }}"></div>
+      <div class="field"><label for="line1">Street address</label>
+        <input id="line1" name="line1" type="text" value="{{ form.line1 }}"></div>
+      <div class="field"><label for="line2">Suite or dock <span class="hint">optional</span></label>
+        <input id="line2" name="line2" type="text" value="{{ form.line2 }}"></div>
+      <div class="field"><label for="city">City</label>
+        <input id="city" name="city" type="text" value="{{ form.city }}"></div>
+      <div class="field"><label for="state">State</label>
+        <input id="state" name="state" type="text" maxlength="2" value="{{ form.state }}"></div>
+      <div class="field"><label for="zip">ZIP</label>
+        <input id="zip" name="zip" type="text" required value="{{ form.zip }}"></div>
+    </div>
+    <fieldset class="needs"><legend>Delivery needs</legend>
+      {% for code, text in accessorial_choices %}
+        <label class="check"><input type="checkbox" name="accessorial" value="{{ code }}" {{ 'checked' if code in form.accessorials }}>
+          <span>{{ text }}</span></label>
+      {% endfor %}
+    </fieldset>
+    <button type="submit">Save customer</button>
+    {% if form.id %}<a class="button quiet" href="{{ url_for('customers.listing') }}">New customer</a>{% endif %}
+  </form>
+</section>
+{% endblock %}
