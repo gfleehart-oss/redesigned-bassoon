@@ -1,0 +1,66 @@
+{
+  "origin": "Ashland",
+  "initial_pallet_fee": 150,
+  "per_mile_rate": 0.65,
+  "extra_pallet_fee": 30,
+  "fuel_surcharge_percent": 30.5,
+  "delivery_radius_miles": 150,
+  "notes": {
+    "delivery_radius_miles": "Estimate: 3 hours times 50 miles per hour of driving. 50 mph is a highway planning speed, not a measured route. The warehouses have no stored coordinates. Zone miles are the one-way delivery trip and are not doubled.",
+    "per_mile_rate": "Charged once, for the delivery trip only. Not a round trip.",
+    "initial_pallet_fee": "Used only when a saved zone row supplies miles. A fleet region uses its first-pallet tier instead, and this fee is not added again.",
+    "extra_pallet_fee": "Each pallet after the first. Charged on a region tier and on a saved zone row.",
+    "fuel_surcharge_percent": "Percent of all pallet charges (first and extra, plus miles on a saved zone row), rounded half up to the cent. No other fees. Liftgate and other accessorials add $0.",
+    "fleet_tiers": "First pallet only. Regions follow the Virginia Tourism Corporation locality lists. Richmond City Local is the independent city, plus ZIPs 23227, 23228, 23230 and 23231 (Greg, 2026-12-14); otherwise Henrico and Chesterfield are not in it. Charlottesville and Albemarle are Central Virginia, not Blue Ridge. Eastern Virginia is the Eastern Shore. A ZIP that crosses a line uses the locality where most of its 2010 population lived. A ZIP outside these localities is not priced.",
+    "served_origins": "Ashland VA, Hammonton NJ, and Penn Yan NY have a fleet. Pittsburgh does not.",
+    "warehouses": "Ashland: 12015 N Lakeridge Pkwy Suite 100, Ashland, VA 23005. Hammonton NJ: 373 S White Horse Pike, Hammonton, NJ 08037. Penn Yan NY: 240 North Ave, Penn Yan, NY 14527. Miles are the straight line from the warehouse to the center of the ship-to ZIP. The street is not sent to a map."
+  },
+  "served_origins": {
+    "Ashland": ["Ashland", "Ashland VA", "VA"],
+    "Hammonton NJ": ["Hammonton", "Hammonton NJ", "NJ"],
+    "Penn Yan NY": ["Penn Yan", "Penn Yan NY", "NY", "NYFL"]
+  },
+  "zones": [],
+  "fleet_tiers": [
+    {"region": "Richmond City Local", "first_pallet": 75, "localities": ["Richmond city"]},
+    {"region": "Central Virginia", "first_pallet": 150, "localities": [
+      "Albemarle County", "Amelia County", "Amherst County", "Appomattox County", "Buckingham County", "Campbell County", "Chesterfield County", "Cumberland County", "Dinwiddie County", "Fluvanna County", "Goochland County", "Greene County", "Hanover County", "Henrico County", "Louisa County", "Madison County", "Nelson County", "Nottoway County", "Orange County", "Powhatan County", "Prince Edward County", "Prince George County", "Sussex County",
+      "Charlottesville city", "Colonial Heights city", "Hopewell city", "Lynchburg city", "Petersburg city"
+    ]},
+    {"region": "Chesapeake Bay", "first_pallet": 150, "localities": [
+      "Essex County", "Gloucester County", "King and Queen County", "King William County", "Mathews County", "Middlesex County"
+    ]},
+    {"region": "Hampton Roads", "first_pallet": 150, "localities": [
+      "Charles City County", "Isle of Wight County", "James City County", "New Kent County", "Southampton County", "Surry County", "York County",
+      "Chesapeake city", "Franklin city", "Hampton city", "Newport News city", "Norfolk city", "Poquoson city", "Portsmouth city", "Suffolk city", "Virginia Beach city", "Williamsburg city"
+    ]},
+    {"region": "Northern Neck", "first_pallet": 150, "localities": [
+      "King George County", "Lancaster County", "Northumberland County", "Richmond County", "Westmoreland County"
+    ]},
+    {"region": "Northern Virginia", "first_pallet": 175, "localities": [
+      "Arlington County", "Caroline County", "Culpeper County", "Fairfax County", "Fauquier County", "Loudoun County", "Prince William County", "Rappahannock County", "Spotsylvania County", "Stafford County",
+      "Alexandria city", "Fairfax city", "Falls Church city", "Fredericksburg city", "Manassas city", "Manassas Park city"
+    ]},
+    {"region": "Eastern Virginia", "first_pallet": 175, "localities": ["Accomack County", "Northampton County"]},
+    {"region": "Southern Virginia", "first_pallet": 175, "localities": [
+      "Brunswick County", "Charlotte County", "Greensville County", "Halifax County", "Henry County", "Lunenburg County", "Mecklenburg County", "Pittsylvania County",
+      "Danville city", "Emporia city", "Martinsville city"
+    ]},
+    {"region": "Shenandoah Valley", "first_pallet": 200, "localities": [
+      "Augusta County", "Clarke County", "Frederick County", "Page County", "Rockbridge County", "Rockingham County", "Shenandoah County", "Warren County",
+      "Buena Vista city", "Harrisonburg city", "Lexington city", "Staunton city", "Waynesboro city", "Winchester city"
+    ]},
+    {"region": "Virginia Mountains", "first_pallet": 200, "localities": [
+      "Alleghany County", "Bath County", "Bedford County", "Botetourt County", "Craig County", "Franklin County", "Highland County", "Roanoke County",
+      "Covington city", "Roanoke city", "Salem city"
+    ]},
+    {"region": "Blue Ridge Mountains", "first_pallet": 225, "localities": [
+      "Bland County", "Carroll County", "Floyd County", "Giles County", "Grayson County", "Montgomery County", "Patrick County", "Pulaski County", "Smyth County", "Washington County", "Wythe County",
+      "Bristol city", "Galax city", "Radford city"
+    ]},
+    {"region": "Heart of Appalachia", "first_pallet": 275, "localities": [
+      "Buchanan County", "Dickenson County", "Lee County", "Russell County", "Scott County", "Tazewell County", "Wise County",
+      "Norton city"
+    ]}
+  ]
+}

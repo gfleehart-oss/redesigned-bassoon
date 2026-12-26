@@ -1,0 +1,4 @@
+sku,name,length_in,width_in,height_in,weight_lb,units_per_case,cases_per_pallet,cases_per_layer,nmfc_class,fragile,stackable,upright_only,orientation,pallet_length_in,pallet_width_in
+CN23SV-16OZ,"16oz can silver: 8 layers x 389 = 3112 cans on one 56x44 unit",56,44,64,300,3112,1,1,250,0,1,0,yaw_only,56,44
+CN23BK-16OZ,"16oz can black: 8 layers x 389 = 3112 cans on one 56x44 unit",56,44,64,300,3112,1,1,250,0,1,0,yaw_only,56,44
+CN26SV-16OZ,"16oz can Canpack silver: 8 layers x 389 = 3112 cans on one 56x44 unit",56,44,64,300,3112,1,1,250,0,1,0,yaw_only,56,44

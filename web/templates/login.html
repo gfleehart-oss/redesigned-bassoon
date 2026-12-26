@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block body_class %}signin{% endblock %}
+{% block content %}
+<div class="login">
+  <p class="wordmark login-wordmark">PalletQuote</p>
+  <h1 class="order-no">Sign in</h1>
+  <p class="muted">Price and book freight for an order.</p>
+  {% if local_login %}
+  <form method="post">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="field"><label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="username" required autofocus></div>
+    <div class="field"><label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required></div>
+    <button type="submit">Sign in</button>
+  </form>
+  {% endif %}
+  {% if google_login %}
+  <p><a class="button google" href="{{ url_for('auth.google_start', next=request.args.get('next')) }}">Sign in with Google</a></p>
+  <p class="muted small">Use your {{ config['SETTINGS'].allowed_email_domains|join(' or ') }} account.</p>
+  {% elif not local_login %}
+  <p class="muted">Google sign-in is not configured.</p>
+  {% endif %}
+</div>
+{% endblock %}

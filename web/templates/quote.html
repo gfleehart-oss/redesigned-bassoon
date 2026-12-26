@@ -1,0 +1,782 @@
+{% extends "base.html" %}
+{% block title %}{{ quote['order_number'] }}{% endblock %}
+{% block wrap_class %}wide{% endblock %}
+{% block content %}
+<div class="quote-head">
+  <h1 class="order-no">{{ quote['order_number'] }}</h1>
+  <p class="route">ZIP <strong>{{ quote['origin_zip'] }}</strong> to {% if customer and customer['city'] %}{{ customer['city'] }} {% endif %}<strong>{{ quote['dest_zip'] }}</strong></p>
+  <p class="muted">{{ quote['order_kind']|capitalize }} &middot; <strong>{{ status_text.get(quote['status'], quote['status']) }}</strong> &middot; Started by {{ quote['creator'] }}</p>
+</div>
+
+{% if have_key and sandbox %}
+<p class="note sandbox">Priority1 sandbox. Prices are test prices and booking sends no truck.</p>
+{% elif have_key %}
+<p class="note caution">This server is connected to Priority1 production.</p>
+{% endif %}
+
+<div class="summaries">
+<section id="customer" class="summary">
+  <details {{ 'open' if not customer }}>
+    <summary>
+      <span class="label">Customer</span>
+      <strong>{% if customer %}{{ customer['company'] or customer['name'] }}{% else %}Not saved{% endif %}</strong>
+      <span class="sub">{% if customer %}{% if customer['line1'] %}{{ customer['line1'] }}, {% endif %}{% if customer['city'] %}{{ customer['city'] }}, {% endif %}{{ customer['state'] or '' }} {{ customer['zip'] or quote['dest_zip'] }}{% else %}{{ quote['dest_zip'] }}{% endif %}</span>
+      <span class="edit">{{ 'Edit' if editable else 'View' }}</span>
+    </summary>
+  {% if editable %}
+  <form method="post" action="{{ url_for('quotes.save_customer', quote_id=quote['id']) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="grid">
+      <div class="field"><label for="customer_name">Customer name</label>
+        <input id="customer_name" name="customer_name" type="text" required value="{{ customer['name'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_company">Company</label>
+        <input id="cust_company" name="company" type="text" value="{{ customer['company'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_contact_name">Contact name</label>
+        <input id="cust_contact_name" name="contact_name" type="text" value="{{ customer['contact_name'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_phone">Phone</label>
+        <input id="cust_phone" name="phone" type="text" value="{{ customer['phone'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_email">Email <span class="hint">optional</span></label>
+        <input id="cust_email" name="email" type="email" value="{{ customer['email'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_line1">Street address</label>
+        <input id="cust_line1" name="line1" type="text" value="{{ customer['line1'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_line2">Suite or dock <span class="hint">optional</span></label>
+        <input id="cust_line2" name="line2" type="text" value="{{ customer['line2'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_city">City</label>
+        <input id="cust_city" name="city" type="text" value="{{ customer['city'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_state">State</label>
+        <input id="cust_state" name="state" type="text" maxlength="2" value="{{ customer['state'] if customer else '' }}"></div>
+      <div class="field"><label for="cust_zip">ZIP</label>
+        <input id="cust_zip" name="zip" type="text" required value="{{ customer['zip'] if customer and customer['zip'] else quote['dest_zip'] }}"></div>
+    </div>
+    {% if plan %}
+    <input type="hidden" name="keep_needs" value="1">
+    {% else %}
+    <fieldset class="needs chips"><legend>Delivery needs saved on this customer</legend>
+      {% for code, text in accessorial_choices %}
+        <label class="check"><input type="checkbox" name="accessorial" value="{{ code }}" {{ 'checked' if code in customer_accessorials }}>
+          <span>{{ text }}</span></label>
+      {% endfor %}
+    </fieldset>
+    {% endif %}
+    <button type="submit">Save customer</button>
+  </form>
+  <p class="muted">The next quote for this name starts with this address. {% if plan %}Delivery needs are ticked under Choose how it ships.{% endif %}</p>
+  {% else %}
+  <p class="muted">This order is booked, so its ship-to stays as it was. Change the customer profile from Customers when the next order needs a different address.</p>
+  {% endif %}
+  </details>
+</section>
+
+{% set open_order = missing or needs_layer or needs_split or from_pdf or (bundle and bundle.rejected and not frozen) or lines|selectattr('problem')|list %}
+<section id="order" class="summary">
+  <details {{ 'open' if open_order }}>
+    <summary>
+      <span class="label">Order</span>
+      <strong>{{ lines|length }} SKU{{ 's' if lines|length != 1 }}</strong>
+      <span class="sub">{% for line in lines[:4] %}{% if line.units and (line.qty == line.units or line.split) %}{{ line.units }} units{% else %}{{ line.qty }}{% endif %} &times; {{ line.sku }}{{ ', ' if not loop.last }}{% endfor %}{% if lines|length > 4 %}, and {{ lines|length - 4 }} more{% endif %}</span>
+      <span class="edit">{{ 'Edit' if editable else 'View' }}</span>
+    </summary>
+  <div class="scroll"><table>
+    <thead><tr><th>SKU</th><th class="num">Ordered</th><th>Ships as</th><th>Check</th></tr></thead>
+    <tbody>
+    {% for line in lines %}
+      <tr><td>{{ line.sku }}{% if line.version and line.version != line.sku %} <span class="muted">{{ line.version }}</span>{% endif %}</td>
+        <td class="num">{% if line.units %}{{ line.units }} units{% if line.unit %} <span class="muted">({{ line.unit }}{{ 's' if line.units != 1 }})</span>{% endif %}{% else %}{{ line.qty }}<span class="muted"> {{ line.noun }}{{ 's' if line.qty != 1 }}</span>{% endif %}</td>
+        <td>{{ line.ships or (line.qty ~ ' ' ~ line.noun ~ ('' if line.qty == 1 else 's')) }}{% if line.note %}<p class="note">{{ line.note }}</p>{% endif %}</td>
+        <td>
+          {% if line.missing %}<span class="tag stop">Not in the SKU master</span>
+            <a href="{{ url_for('skus.edit', sku=line.sku, next=url_for('quotes.show', quote_id=quote['id'])) }}">Add it</a>
+          {% elif line.split %}
+            {% if line.chosen %}<span class="tag ok">Split chosen</span> <a href="#cans">Change</a>
+            {% else %}<span class="tag stop">Choose how these ship</span> <a href="#cans">Choose</a>{% endif %}
+          {% else %}
+            {% if line.problem %}<span class="tag stop">{{ line.problem }}</span>{% endif %}
+            {% if line.options and can_change_layer %}
+              <form method="post" action="{{ url_for('quotes.choose_layer', quote_id=quote['id']) }}" data-busy="Building pallets...">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="index" value="{{ line.index }}">
+                {% for opt in line.options %}
+                  <label class="check"><input type="radio" name="layer" value="{{ opt.layer_count }}" {% if line.layer == opt.layer_count %}checked{% endif %} required>
+                    <span>{{ opt.layer_count }} layers ({{ opt.sku }}): {{ '%g' % opt.height_in }} in, {{ '%g' % opt.weight_lb }} lb, {{ opt.units_per_case }} units</span></label>
+                {% endfor %}
+                <button type="submit">{{ 'Use this layer' if line.layer else 'Build this layer' }}</button>
+              </form>
+            {% elif not line.problem %}
+              <span class="tag ok">On file</span>{% if line.layer %} {{ line.layer }} layers{% endif %}
+            {% endif %}
+          {% endif %}
+        </td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if editable %}
+  <form method="post" action="{{ url_for('quotes.edit_lines', quote_id=quote['id']) }}" enctype="multipart/form-data" data-busy="Updating the order...">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    {% if wbs_profile %}
+    <div class="drop" data-drop>
+      <p>Drop an order PDF to refill these lines. Update order lines to save them.</p>
+      <input type="file" name="order_pdf" accept="application/pdf,.pdf">
+      <button type="button" class="quiet" data-read data-pdf-action="{{ url_for('quotes.read_quote_pdf', quote_id=quote['id']) }}">Read PDF</button>
+    </div>
+    {% endif %}
+    <div class="field"><label for="edit_lines">SKUs and quantities <span class="hint">Same as the first box: SKU, then quantity. Change these until the order is booked.</span></label>
+      <textarea id="edit_lines" name="lines" required>{{ lines_text }}</textarea>
+      <p class="hint">A unit count stays marked <code>units</code> until that SKU's units per case is saved. It is not priced as cases before then.</p></div>
+    <button type="submit">Update order lines</button>
+  </form>
+  {% else %}
+  <p class="muted">This order is booked, so the SKUs and the stacking choice can no longer change.</p>
+  {% endif %}
+  </details>
+  {% if missing %}
+    <p class="note stop">{{ missing|length }} SKU{{ 's' if missing|length != 1 }} must be added before a pallet can be built. Fill in length, width, height, and weight. No weight, dimensions, or freight class are guessed.</p>
+  {% endif %}
+  {% if needs_split %}
+    <p class="note caution">Ask the customer how these cans should ship. No pallet is built until that is answered.</p>
+  {% endif %}
+  {% if needs_layer %}
+    <p class="note">Choose 10 or 11 layers. The pallet is built from that version's saved size and weight.</p>
+  {% endif %}
+</section>
+</div>
+
+{% set d = delivery_plan %}
+<section id="delivery">
+  <h2>{% if wbs_profile %}Delivery date and WBS routes{% else %}Delivery date{% endif %}</h2>
+  <p>{% if d.needed %}Needed by <strong>{{ d.needed.strftime('%a, %b ') }}{{ d.needed.day }}</strong>{% else %}<span class="tag caution">No needed-by date</span>{% endif %}
+    {% if d.rush %}<span class="tag stop">Rush</span>{% endif %}</p>
+  {% if d.editable %}
+  <form class="inline" method="post" action="{{ url_for('dispatch.set_delivery', quote_id=quote['id']) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>Needed by <input name="needed_by" type="date" min="{{ today }}" value="{{ quote['needed_by'] or '' }}" class="short"></label>
+    <label class="check"><input type="checkbox" name="rush" value="1" {{ 'checked' if d.rush }}><span>Rush order</span></label>
+    {% if wbs_profile %}<label class="check"><input type="checkbox" name="bonded" value="1" {{ 'checked' if d.bonded }}><span>Bonded</span></label>{% endif %}
+    <button type="submit" class="quiet small">Save</button>
+  </form>
+  {% elif d.bonded %}<p>Bonded.</p>
+  {% endif %}
+  {% if d.cigo and d.cigo.route_date %}
+    <p>{% if d.cigo.removed %}<span class="tag stop">Cigo route removed</span>{% else %}Cigo route: <strong>{{ d.cigo.truck or 'truck not set' }}</strong> on <strong>{{ d.cigo.route_date }}</strong>{% endif %}</p>
+  {% endif %}
+  {% if wbs_profile %}
+  <p>{% if d.odoo_confirmed_at %}<span class="tag ok">Odoo order confirmed</span> by {{ d.odoo_confirmed_by }}{% else %}<span class="tag caution">Odoo order not marked confirmed</span>{% endif %}
+    {% if d.may_dispatch and d.editable %}
+    <form class="inline" method="post" action="{{ url_for('dispatch.odoo_confirmed', quote_id=quote['id']) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      {% if d.odoo_confirmed_at %}<input type="hidden" name="undo" value="1"><button type="submit" class="quiet small">Undo</button>
+      {% else %}<button type="submit" class="quiet small">Odoo order is confirmed</button>{% endif %}
+    </form>{% endif %}</p>
+  {% endif %}
+  {% if d.calendar_on %}
+    {% if d.calendar_state == 'ok' %}<p class="note">On the shared calendar.</p>
+    {% elif d.calendar_state == 'cancelled' %}<p class="note caution">Marked cancelled on the shared calendar.</p>
+    {% elif d.calendar_state == 'deleted_on_calendar' %}<p class="note stop">The calendar event was deleted from the calendar. The app did not put it back.</p>
+    {% elif d.calendar_state == 'error' %}<p class="note stop">The calendar did not take this order. It will be retried. {{ d.calendar_note }}</p>
+    {% elif d.calendar_waiting %}<p class="muted">Not on the calendar yet. Waiting for {{ d.calendar_waiting|join(', ') }}.</p>{% endif %}
+  {% endif %}
+  {% if d.scheduled %}<p class="note">Delivery date set to <strong>{{ d.scheduled.date }}</strong> by {{ d.scheduled.by }}.</p>{% endif %}
+  {% if d.veto %}<p class="note stop">{{ d.veto.by }} vetoed the {{ d.veto.truck }} route on {{ d.veto.date }}: {{ d.veto.reason }}</p>{% endif %}
+  {% if d.late %}<p class="note stop">This date is after the needed-by date. Tell the customer.</p>{% endif %}
+  {% if d.pick %}
+    <p>Route picked: <strong>{{ d.pick.truck }} on {{ d.pick.date }}</strong>, {{ '%g' % d.pick.miles }} miles off route, picked by {{ d.pick.by }}. Robert or Doug can still veto it.
+      {% if not d.pick.room_known %}<span class="tag caution">Pallets unknown, check the load</span>{% endif %}</p>
+    {% if d.moved_to == 'gone' %}<p class="note stop">That route is no longer on the schedule.</p>
+    {% elif d.moved_to %}<p class="note caution">That route moved to <strong>{{ d.moved_to }}</strong>.</p>{% endif %}
+  {% elif wbs_profile and d.rush %}
+    <p class="note caution">Rush orders are not piggybacked. This one is flagged for Robert and Doug to schedule.</p>
+  {% elif wbs_profile and not d.needed %}
+    <p class="muted">Add a needed-by date to see routes.</p>
+  {% elif wbs_profile and not d.scheduled %}
+    {% if d.suggestions %}
+    <table class="ship stack">
+      <thead><tr><th>Date</th><th>Truck</th><th class="num">Off route</th><th>Stops</th><th></th></tr></thead>
+      <tbody>
+      {% for s in d.suggestions %}
+        <tr><td data-label="Date">{{ s.route.date.strftime('%a, %b ') }}{{ s.route.date.day }}</td>
+          <td data-label="Truck">{{ s.route.truck or 'Not set' }}{% if not s.room_known %} <span class="tag caution">Pallets unknown, check the load</span>{% endif %}</td>
+          <td class="num" data-label="Off route">{{ '%g' % s.miles }} mi</td>
+          <td data-label="Stops">{% for stop in s.route.stops %}{{ stop.customer or stop.zip }}{{ ', ' if not loop.last }}{% endfor %}</td>
+          <td>{% if d.editable %}<form method="post" action="{{ url_for('dispatch.pick_route', quote_id=quote['id']) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="route_id" value="{{ s.route.id }}">
+            <button type="submit">Pick this route</button></form>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% elif d.problem %}<p class="muted">{{ d.problem }}</p>
+    {% elif plan %}<p class="muted">No route in the next 8 business days is within 20 miles and on time with room.</p>
+    {% else %}<p class="muted">Routes show once the pallets are built.</p>{% endif %}
+  {% endif %}
+  {% if not wbs_profile and d.may_dispatch and d.editable %}
+  <form class="inline" method="post" action="{{ url_for('dispatch.reschedule', quote_id=quote['id']) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>Delivery date <input name="date" type="date" min="{{ today }}" required class="short"></label>
+    <button type="submit" class="quiet small">Set date</button>
+  </form>
+  {% endif %}
+  {% if wbs_profile and d.may_dispatch and d.editable %}
+  <details {{ 'open' if d.pick or (d.rush and not d.scheduled) }}>
+    <summary>Robert and Doug: veto or set the date</summary>
+    {% if d.pick %}
+    <form class="inline" method="post" action="{{ url_for('dispatch.veto_route', quote_id=quote['id']) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="route_id" value="{{ d.pick.route_id }}">
+      <label>Reason <input name="reason" type="text" maxlength="200" required></label>
+      <button type="submit" class="quiet small">Veto this route</button>
+    </form>
+    {% endif %}
+    <form class="inline" method="post" action="{{ url_for('dispatch.reschedule', quote_id=quote['id']) }}">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label>Delivery date <input name="date" type="date" min="{{ today }}" required class="short"></label>
+      <button type="submit" class="quiet small">Set date</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+
+{% set split_lines = lines|selectattr('split', 'defined')|list %}
+{% if split_lines and can_change_layer %}
+<section id="cans">
+  <h2>How should the cans ship?</h2>
+  {% for line in split_lines %}
+    {% set ask = line.split %}
+    {% set picked = line.chosen.counts if line.chosen else none %}
+    {% set is_preset = picked and ask.presets|selectattr('counts', 'equalto', picked)|list %}
+    <details {{ 'open' if not line.chosen }}>
+      <summary><strong>{{ line.sku }}</strong> &middot;
+        {% if ask.cans is not none %}{{ '{:,}'.format(ask.cans) }} cans ordered{% else %}{{ ask.halves }} half pallets ordered{% endif %}
+        {% if line.chosen %}<span class="sub">{{ line.ships }}, chosen by {{ line.chosen.by }}</span>{% endif %}</summary>
+      <form method="post" action="{{ url_for('quotes.choose_split', quote_id=quote['id']) }}" data-busy="Building pallets...">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="index" value="{{ line.index }}">
+        {% for preset in ask.presets %}
+          <label class="check"><input type="radio" name="pick" value="{{ preset.value }}" required
+              {% if (picked and preset.counts == picked) or (not picked and preset.value == ask.usual) %}checked{% endif %}>
+            <span><strong>{{ preset.label }}</strong>: {{ '{:,}'.format(preset.cans) }} cans{% if preset.diff is not none %}{% if preset.diff > 0 %}, {{ '{:,}'.format(preset.diff) }} more than ordered{% elif preset.diff < 0 %}, {{ '{:,}'.format(-preset.diff) }} fewer than ordered{% else %}, matches the order{% endif %}{% endif %}{% if preset.full %} <span class="tag">WBS truck only</span>{% endif %}</span></label>
+        {% endfor %}
+        <label class="check"><input type="radio" name="pick" value="custom" required {{ 'checked' if picked and not is_preset }}>
+          <span><strong>Another mix</strong>: use the counts below</span></label>
+        <div class="quad">
+          {% for row in ask.rows %}
+            <div class="field"><label for="count_{{ line.index }}_{{ loop.index0 }}">{{ row['name'] }}
+                <span class="hint">{{ '{:,}'.format(row['units_per_case']) }} cans, {{ '%g' % row['height_in'] }} in</span></label>
+              <input id="count_{{ line.index }}_{{ loop.index0 }}" name="count_{{ loop.index0 }}" type="number" min="0" max="200" class="short"
+                     value="{{ picked.get(row['sku'], 0) if picked else 0 }}"></div>
+          {% endfor %}
+        </div>
+        <label class="check"><input type="checkbox" name="agreed" value="1" required><span>The customer agreed to this split</span></label>
+        <button type="submit">{{ 'Change the split' if line.chosen else 'Build pallets' }}</button>
+      </form>
+    </details>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if bundle and bundle.rejected and not frozen %}
+<section>
+  <h2>This order cannot be quoted yet</h2>
+  {% for problem in bundle.missing_data %}<p class="note stop">{{ problem }}</p>{% endfor %}
+  {% for problem in bundle.input_errors %}<p class="note stop">{{ problem }}</p>{% endfor %}
+  <p>Fix the SKU data, then <a href="{{ url_for('quotes.show', quote_id=quote['id']) }}">reload this page</a>. The SKUs and quantities above stay editable until the order is booked.</p>
+</section>
+{% elif (bundle and not bundle.rejected) or frozen %}
+
+{% set review = bundle.stacking_review if bundle and not bundle.rejected else none %}
+<div class="quote-columns">
+<div class="quote-main">
+
+<section id="pallets">
+  <h2>Pallets</h2>
+  {% if plan %}
+    <p>{{ plan.pallets|length }} pallet{{ 's' if plan.pallets|length != 1 }}{% if review and review.required %}, using the plan you chose: <strong>{{ plan_labels[choice] }}</strong>{% endif %}.</p>
+    <div class="pallets">
+    {% for p in plan.pallets %}
+      <div class="pallet">
+        <strong>Pallet {{ loop.index }} &middot; {{ '%g' % p.weight_lb }} lb</strong>
+        {% set by = p.edited_by if frozen else (edits.by if rows and rows[loop.index0].edited else '') %}
+        {% if by %}<span class="tag caution">Edited by {{ by }}</span>{% endif %}
+        <span class="muted">{{ '%g' % p.length_in }} x {{ '%g' % p.width_in }} x {{ '%g' % p.height_in }} in &middot; class {{ p.freight_class or 'none' }}</span>
+        <span>{% if p.items_known|default(true) %}{% for sku, group in p.items|groupby('sku') %}{% set n = group|sum(attribute='case_count') %}{% set noun = nouns.get(sku, 'case') %}{{ n }} x {{ sku }}{% if noun != 'case' %} ({{ noun }}{{ 's' if n != 1 }}){% endif %}{% if group|selectattr('kind', 'equalto', 'repack')|list %} (repacked box, {{ group|sum(attribute='units') }} loose units){% endif %}{{ '; ' if not loop.last }}{% endfor %}{% else %}Case list was not stored with this quote.{% endif %}{% if p.items_known|default(true) and not p.items %}Added by hand; no items listed.{% endif %}</span>
+      </div>
+    {% endfor %}
+    </div>
+    {% if edits_stale and not frozen %}
+      <p class="note stop">The calculated pallets changed after {{ edits.by }} edited them, so those edits are not being used. Edit again, or go back to the estimate.</p>
+    {% elif edits and not frozen %}
+      <p class="muted">Edited by {{ edits.by }}: {{ edits.reason }}. These figures go to the carrier and the bill of lading.</p>
+    {% endif %}
+    {% if editable and not frozen %}
+    <details>
+      <summary>Edit pallets</summary>
+      <form method="post" action="{{ url_for('quotes.edit_pallets', quote_id=quote['id']) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="shown" value="{{ rows_key }}">
+        {% macro figure(prefix, field, label, value) %}
+          <div class="field"><label for="{{ prefix }}{{ field }}">{{ label }}</label>
+            <input id="{{ prefix }}{{ field }}" name="{{ prefix }}{{ field }}" type="number" step="any" min="0" value="{{ '%g' % value if value != '' and value == (('%g' % value)|float) else value }}" class="short"></div>
+        {% endmacro %}
+        {% macro class_pick(prefix, chosen) %}
+          <div class="field"><label for="{{ prefix }}class">Freight class</label>
+            <select id="{{ prefix }}class" name="{{ prefix }}class">
+              {% if not chosen %}<option value="">Choose</option>{% endif %}
+              {% for c in valid_classes %}<option value="{{ c }}" {{ 'selected' if c == chosen }}>{{ c }}</option>{% endfor %}
+            </select></div>
+        {% endmacro %}
+        {% for r in rows %}
+          <fieldset><legend>Pallet {{ loop.index }}</legend>
+            {% set prefix = 'p' ~ loop.index0 ~ '-' %}
+            <div class="grid">
+              {{ figure(prefix, 'weight', 'Weight (lb)', r.weight_lb) }}
+              {{ figure(prefix, 'length', 'Length (in)', r.length_in) }}
+              {{ figure(prefix, 'width', 'Width (in)', r.width_in) }}
+              {{ figure(prefix, 'height', 'Height (in)', r.height_in) }}
+              {{ class_pick(prefix, r.freight_class) }}
+            </div>
+            {% if r.density_class and r.density_class != r.freight_class %}<p class="hint">By density alone these figures are class {{ r.density_class }}. The class shown is what will be quoted.</p>{% endif %}
+            <label class="check"><input type="checkbox" name="{{ prefix }}remove" value="1"> <span>Remove this pallet</span></label>
+          </fieldset>
+        {% endfor %}
+        <fieldset><legend>Add a pallet <span class="hint">leave blank if none</span></legend>
+          <div class="grid">
+            {{ figure('new-', 'weight', 'Weight (lb)', '') }}
+            {{ figure('new-', 'length', 'Length (in)', '') }}
+            {{ figure('new-', 'width', 'Width (in)', '') }}
+            {{ figure('new-', 'height', 'Height (in)', '') }}
+            {{ class_pick('new-', '') }}
+          </div>
+        </fieldset>
+        <div class="field"><label for="pallet_reason">Why are you changing it? <span class="hint">required</span></label>
+          <input id="pallet_reason" name="reason" type="text" maxlength="200" value=""></div>
+        {% if rates or selected %}<p class="note caution">Saving clears the current rates, because they were priced on the old figures. Saved price versions stay.</p>{% endif %}
+        <button type="submit">Save pallets</button>
+        {% if edits %}<button type="submit" name="action" value="reset" class="quiet" formnovalidate>Back to the estimate</button>{% endif %}
+      </form>
+    </details>
+    {% endif %}
+    {% set checks, extra = plan.warnings|plan_checks(full_height) %}
+    {% if checks %}
+      <h3>Check these</h3>
+      <ul>{% for w in checks %}<li>{{ w }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if extra %}
+      <details><summary>Packing details ({{ extra|length }})</summary>
+        <ul class="muted">{% for w in extra %}<li>{{ w }}</li>{% endfor %}</ul>
+      </details>
+    {% endif %}
+    {% if frozen %}<p class="muted">These are the pallets that were priced. Later SKU edits do not change this list.</p>{% endif %}
+  {% else %}
+    <p class="muted">Pallets are shown here once you choose how to handle the stacking below.</p>
+  {% endif %}
+
+{% if review and review.required %}
+<div id="stacking" class="stacking">
+  <h3>Stacking needs your decision</h3>
+  <p>When the order is kept together on as few pallets as possible, these places need a person to judge. Choose how to build the pallets before pricing.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Pallet</th><th>Level</th><th>Issue</th></tr></thead>
+    <tbody>
+    {% for issue in review.issues %}
+      <tr><td>{{ issue.pallet }}</td>
+        <td>{% if issue.level == 'violation' %}<span class="tag stop">Breaks a rule</span>{% else %}<span class="tag caution">Your call</span>{% endif %}</td>
+        <td>{{ issue.message }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if quote['status'] in ('booking', 'booked') %}
+    <p class="muted">Booked with the plan above; it can no longer change.</p>
+  {% elif quote['status'] == 'book_unknown' %}
+    <p class="muted">This plan can no longer change while the booking result is unchecked.</p>
+  {% else %}
+  <form method="post" action="{{ url_for('quotes.choose_stacking', quote_id=quote['id']) }}" data-busy="Saving the stacking choice...">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="options">
+    {% for o in review.options %}
+      <div class="option"><label class="check"><input type="radio" name="plan" value="{{ o.plan }}" required {{ 'checked' if choice == o.plan }}>
+        <span>{{ plan_labels[o.plan] }}{% if o.recommended %} <span class="tag ok">Recommended</span>{% endif %}</span></label>
+        <p>{{ o.pallets }} pallet{{ 's' if o.pallets != 1 }}, {{ '%g' % o.weight_lb }} lb, {{ o.violations }} rule problem{{ 's' if o.violations != 1 }}{% if o.label %}. {{ o.label[:1]|upper }}{{ o.label[1:] }}{% endif %}</p></div>
+    {% endfor %}
+    </div>
+    <button type="submit">{{ 'Change plan' if choice else 'Use this plan' }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+</section>
+
+{% if plan %}
+{% set can_choose = rates and quote['status'] not in ('booking', 'booked', 'book_unknown') and not stale and not pickup_expired %}
+{% set wbs_on = wbs and wbs.configured and wbs.quote %}
+<section id="quote">
+  <h2>Choose how it ships</h2>
+  <h3>Carrier rates</h3>
+  {% if not have_key %}
+    <p class="note caution">No Priority1 key is set on this server. Start it with P1_API_KEY set to get rates.</p>
+  {% endif %}
+  {% if full_height %}
+    <p class="note caution">This order has full-height can pallets. They go on our own truck only, so carrier rates are turned off. Use the WBS price.</p>
+  {% elif quote['status'] not in ('booking', 'booked', 'book_unknown') %}
+  <form method="post" action="{{ url_for('quotes.get_rates', quote_id=quote['id']) }}" data-busy="Getting rates from carriers..." data-busy-note="This can take a little while. Please leave this page open.">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="field"><label for="pickup">Pickup date <span class="hint">weekdays only</span></label>
+      <input id="pickup" name="pickup" type="date" value="{{ pickup_default }}" required class="short"></div>
+    <fieldset class="needs chips"><legend>Delivery needs <span class="hint">Tick what this customer needs. Each one changes the carrier price, shown after rates come back.</span></legend>
+      {% for code, text in accessorial_choices %}
+        <label class="check"><input type="checkbox" name="accessorial" value="{{ code }}" {{ 'checked' if code in checked_accessorials }}>
+          <span>{{ text }}</span></label>
+      {% endfor %}
+    </fieldset>
+    {% if customer %}
+    <label class="check"><input type="checkbox" name="save_needs" value="1">
+      <span>Also save these needs to {{ customer['company'] or customer['name'] }} for next time</span></label>
+    {% endif %}
+    <button type="submit" {{ 'disabled' if not have_key }}>{{ 'Get rates again' if rates else 'Get rates' }}</button>
+  </form>
+  {% endif %}
+
+
+  {% if rates %}
+    {% if pickup_expired %}<p class="note stop">The pickup date {{ rates.pickup }} has passed or is not a weekday. Get fresh rates for a new date before choosing a carrier or booking.</p>
+    {% elif stale %}<p class="note stop">The pallets or SKU data changed after these rates were pulled. Get rates again before choosing a carrier.</p>{% endif %}
+    {% if rates.throttled %}<p class="note caution">{{ rates.throttled|join(', ') }} was rate limited in this response. Other carriers' prices here can read high. Wait a minute and get rates again.</p>{% endif %}
+    {% if not rates.picks %}
+      <p class="note stop">No carrier returned a usable price. See the carriers below.</p>
+    {% endif %}
+  {% endif %}
+
+  {% macro region_form() %}
+  {% if editable and wbs.regions %}
+  <form class="inline" method="post" action="{{ url_for('quotes.set_wbs_region', quote_id=quote['id']) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <label>WBS region
+      <select name="region">
+        <option value="">From the ZIP</option>
+        {% for name, first in wbs.regions %}
+        <option value="{{ name }}" {{ 'selected' if wbs.region_override == name }}>{{ name }}, first pallet {{ money(first) }}</option>
+        {% endfor %}
+      </select></label>
+    <button type="submit" class="quiet small">Apply</button>
+  </form>
+  {% elif wbs.region_override %}
+  <p>WBS region chosen for this shipment: {{ wbs.region_override }}.</p>
+  {% endif %}
+  {% endmacro %}
+
+  <div id="wbs">
+  {% if wbs_profile %}
+  {% if not wbs or not wbs.configured %}
+    {% if wbs and wbs.problems %}
+      {% for problem in wbs.problems %}<p class="note stop">{{ problem }}</p>{% endfor %}
+    {% else %}
+      <p class="note">WBS truck rates are not loaded on this server. Put the zone table and the four rate parts in the WBS rate file. This page will not guess a price, a bed size, or a truck limit.</p>
+    {% endif %}
+    <p class="muted">Priority1 rates are unchanged.</p>
+  {% elif not wbs.quote %}
+    <p class="note">{{ wbs.reason }}</p>
+    {% for problem in wbs.problems %}<p class="muted">{{ problem }}</p>{% endfor %}
+    {{ region_form() }}
+  {% endif %}
+  {% endif %}
+  </div>
+
+  {% if wbs and wbs.loose_note %}<p class="note">{{ wbs.loose_note }}</p>{% endif %}
+    <table class="ship stack">
+    {% if rates and rates.picks %}<caption>Our three picks{{ ', with the WBS truck first' if wbs_on }}</caption>{% endif %}
+    <thead><tr><th>Option</th><th>Delivery</th><th class="num">Cost</th><th class="num">Customer price</th><th></th></tr></thead>
+    <tbody>
+    {% if wbs_on %}
+      <tr class="{{ 'chosen' if selected and selected.carrier == 'WBS Truck' }}">
+        <td class="name"><strong>WBS truck</strong>
+          <span class="tag {{ 'ok' if wbs.truck_ready else 'caution' }}">{{ wbs.quote.label }}</span>
+          {% if wbs.truck_text %}<span class="sub">{{ wbs.truck_text }}</span>{% endif %}</td>
+        <td data-label="Delivery">Date set with scheduling</td>
+        <td class="num" data-label="Cost"><span class="muted">No markup</span></td>
+        <td class="num price" data-label="Customer price">{{ money(wbs.quote.price) }}</td>
+        <td>{% if editable %}
+          <form id="wbs-form" method="post" action="{{ url_for('quotes.use_wbs', quote_id=quote['id']) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <button type="submit">Use this WBS price</button>
+          </form>{% endif %}</td></tr>
+      <tr class="detail"><td colspan="5">
+        {% if editable and wbs.piggyback %}
+          <label class="check"><input type="radio" name="piggyback" value="" form="wbs-form" checked>
+            <span>WBS price {{ money(wbs.quote.price) }}</span></label>
+          {% for offer in wbs.piggyback %}
+            <label class="check"><input type="radio" name="piggyback" value="{{ loop.index0 }}" form="wbs-form">
+              <span>Piggyback on {{ offer.truck }} {{ offer.route_date.isoformat() }}, {{ money(offer.discounted_price) }}</span></label>
+          {% endfor %}
+        {% endif %}
+        {{ region_form() }}
+        {% if editable %}
+        <form class="inline" method="post" action="{{ url_for('quotes.set_reefer', quote_id=quote['id']) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <label class="check"><input type="checkbox" name="reefer" value="1" {{ 'checked' if quote['reefer'] }}>
+            <span>Reefer: this shipment needs a refrigerated truck</span></label>
+          <button type="submit" class="quiet small">Save</button>
+        </form>
+        {% elif quote['reefer'] %}
+        <p>Reefer: this shipment needs a refrigerated truck.</p>
+        {% endif %}
+        {% for problem in wbs.problems %}<p class="muted">{{ problem }}</p>{% endfor %}
+        {% if wbs.piggyback_note %}<p class="muted">{{ wbs.piggyback_note }}</p>{% endif %}
+        <details>
+          <summary>How the WBS price adds up</summary>
+          <ul>
+            {% if wbs.quote.region %}
+            <li>First pallet {{ money(wbs.quote.initial_pallet_fee) }}, {{ wbs.quote.region }}{% if wbs.region_override %} (chosen by salesperson){% endif %}</li>
+            {% else %}
+            <li>Initial pallet fee {{ money(wbs.quote.initial_pallet_fee) }}</li>
+            <li>Distance {{ '%g' % wbs.quote.miles }} miles, {{ money(wbs.quote.distance_charge) }}{% if wbs.distance_note %}. Straight line from {{ wbs.distance_note }} to the center of the ZIP{% endif %}</li>
+            {% endif %}
+            <li>Extra pallets {{ money(wbs.quote.extra_pallet_fee) }} ({{ wbs.quote.pallet_count }} pallet{{ 's' if wbs.quote.pallet_count != 1 }})</li>
+            <li>Fuel surcharge {{ '%g' % wbs.quote.fuel_surcharge_percent }}%, {{ money(wbs.quote.fuel_surcharge) }}</li>
+            <li><strong>Customer price {{ money(wbs.quote.price) }}</strong>. No markup. From {{ wbs.quote.origin }} to {{ wbs.quote.zip }}.</li>
+          </ul>
+          <p class="muted">Using this price does not call Priority1.</p>
+        </details>
+      </td></tr>
+    {% endif %}
+    {% if rates %}
+      {% for pick in rates.picks %}
+        <tr class="{{ 'chosen' if selected and selected.carrier == pick.carrier }}">
+          <td class="name"><strong>{{ pick.carrier }}</strong><span class="sub">{{ roles[pick.role] }}</span></td>
+          <td data-label="Delivery">{% set day = pick_days.get(pick.carrier) %}{% if day %}{{ day.strftime('%a, %b ') }}{{ day.day }}{% endif %}<span class="sub">{{ pick.delivery_days }} day{{ 's' if pick.delivery_days != 1 }}</span></td>
+          <td class="num" data-label="Cost">{{ money(pick.carrier_cost) }}<span class="sub">+ {{ money(pick.markup) }} markup</span></td>
+          <td class="num price" data-label="Customer price">{{ money(pick.customer_price) }}</td>
+          <td>{% if can_choose %}
+            <form method="post" action="{{ url_for('quotes.select_carrier', quote_id=quote['id']) }}" data-busy="Checking the price..." data-busy-note="The carrier is asked again until the price holds. This takes at least 15 seconds.">
+              <input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="carrier" value="{{ pick.carrier }}">
+              <button type="submit">Choose</button></form>{% endif %}</td></tr>
+        <tr class="detail"><td colspan="5">
+          <details><summary>Why this pick</summary>
+            <p class="muted">{{ pick.why }}
+              {% if pick.tier.next_markup and pick.tier.room is not none and pick.tier.room > 0 %}
+                Markup is {{ money(pick.tier.markup) }}; it rises to {{ money(pick.tier.next_markup) }} if the carrier cost goes up {{ money(pick.tier.room) }}.
+              {% endif %}
+              {% if pick.reliability_missing %}Reliability is not on file, so it was scored neutral.{% endif %}</p>
+          </details></td></tr>
+      {% endfor %}
+    {% else %}
+      <tr class="detail"><td colspan="5" class="muted">{{ 'Full-height can pallets go on our own truck only.' if full_height else 'Get rates to compare LTL carriers.' }}</td></tr>
+    {% endif %}
+    </tbody>
+  </table>
+
+  {% if rates %}
+    <details>
+      <summary>Every offer and what is in each price</summary>
+      <div class="scroll"><table>
+        <thead><tr><th>Carrier</th><th>Service</th><th class="num">Days</th><th class="num">Carrier cost</th><th class="num">Customer price</th><th class="num">Balance score</th></tr></thead>
+        <tbody>
+        {% for c in rates.considered %}
+          {% set o = offer_for.get(c.carrier) %}
+          <tr><td>{{ c.carrier }}</td><td>{{ o.service_level if o }}</td><td class="num">{{ c.delivery_days }}</td>
+            <td class="num">{{ money(c.carrier_cost) }}</td><td class="num">{{ money(c.customer_price) }}</td>
+            <td class="num">{{ '%.2f' % c.balance if c.balance is not none else '' }}</td></tr>
+          {% if o and o.charges %}
+          <tr><td></td><td colspan="5">
+            {% for code, text, amount in o.charges %}
+              <span class="charge">{{ text or code }}{% if code in rates.accessorials %} <span class="tag caution">your pick</span>{% endif %}: {{ money(amount) }}</span>
+            {% endfor %}</td></tr>
+          {% endif %}
+        {% endfor %}
+        </tbody>
+      </table></div>
+      <p class="muted">Customer price is carrier cost plus a fixed markup set by the cost range. Balance score is 50% price, 30% speed, 20% reliability.</p>
+    </details>
+
+    {% if rates.failed or rates.dropped or rates.flags or rates.notes %}
+    <details>
+      <summary>Carriers with no price and other notes</summary>
+      <ul>
+        {% for name, why in rates.failed %}<li><strong>{{ name }}</strong>: {{ why }}</li>{% endfor %}
+        {% for name, why in rates.dropped %}<li><strong>{{ name }}</strong> left out of the ranking: {{ why }}</li>{% endfor %}
+        {% for f in rates.flags %}<li>{{ f }}</li>{% endfor %}
+        {% for n in rates.notes %}<li>{{ n }}</li>{% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+</div>
+
+<aside class="quote-side">
+{% if not selected %}
+<section>
+  <h2>Book</h2>
+  <p class="muted">Choose a shipping option to see its price check and the ship-to form here.</p>
+</section>
+{% endif %}
+{% if selected %}
+<section id="confirm">
+  <h2>Price check for {{ selected.carrier }}</h2>
+  {% if selected.carrier == 'WBS Truck' %}
+  <p>This price comes from the WBS rate file. It is the customer price, with no markup and no Priority1 re-quote.</p>
+  <p class="price-big">{{ money(selected.customer_price) }} <span class="price-label">customer price</span></p>
+  {% for n in selected.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  {% else %}
+  <p>Before booking, the carrier is asked again until two clean readings agree. Readings from a response where a carrier was rate limited are crossed out and not counted.</p>
+  <ul class="readings">
+    {% set skipped = selected.discarded_costs|list %}
+    {% for cost in selected.costs %}
+      {% if cost in skipped %}<li class="skipped">{{ money(cost) }}</li>{% else %}<li>{{ money(cost) }}</li>{% endif %}
+    {% endfor %}
+  </ul>
+  {% if selected.status == 'confirmed' %}
+    <p class="note ok">Confirmed. Carrier cost {{ money(selected.final_cost) }}, markup {{ money(selected.markup) }}.</p>
+    <p class="price-big">{{ money(selected.customer_price) }} <span class="price-label">customer price</span></p>
+    {% if not selected.override and selected.shown_customer_price is not none and (selected.customer_price - selected.shown_customer_price)|abs > 0.005 %}
+      <p class="note caution">This differs from the {{ money(selected.shown_customer_price) }} shown with the rates.{% if selected.tier_changed %} The readings fall in different markup tiers.{% endif %}</p>
+    {% endif %}
+  {% elif selected.status == 'throttled' %}
+    <p class="note caution">Not enough clean readings: the carriers were rate limiting us. Wait a minute and choose the carrier again.</p>
+  {% elif selected.status == 'unstable' %}
+    <p class="note stop">The price kept moving, so it cannot be booked. Choose the carrier again in a minute, or pick another carrier.</p>
+  {% else %}
+    <p class="note stop">The carrier gave no price on re-quote. Pick another carrier or get rates again.</p>
+  {% endif %}
+  {% for n in selected.notes %}<p class="muted">{{ n }}</p>{% endfor %}
+  {% endif %}
+  {% if selected.status == 'confirmed' %}
+    {% set over = selected.override %}
+    {% if over %}<p class="note caution">Price changed by {{ over.by }}: {{ over.reason }}. Calculated price was {{ money(over.calculated) }}.</p>{% endif %}
+    {% if can_price and quote['status'] == 'confirmed' %}
+    <details>
+      <summary>Change the price</summary>
+      <form method="post" action="{{ url_for('quotes.change_price', quote_id=quote['id']) }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="expect_cents" value="{{ (selected.customer_price * 100)|round|int }}">
+        <div class="field"><label for="new_price">New customer price</label>
+          <input id="new_price" name="price" type="number" step="0.01" min="0" class="short"></div>
+        <div class="field"><label for="price_reason">Reason <span class="hint">required</span></label>
+          <input id="price_reason" name="reason" type="text" maxlength="200"></div>
+        <button type="submit">Change price</button>
+        {% if over %}<button type="submit" name="action" value="undo" class="quiet" formnovalidate>Back to {{ money(over.calculated) }}</button>{% endif %}
+      </form>
+    </details>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
+{% if selected and selected.status == 'confirmed' and quote['status'] in ('confirmed', 'booked', 'book_unknown', 'cancelled') %}
+<section id="book">
+  <h2>Booking</h2>
+  {% set ship = customer if customer and (customer['zip'] or '')|trim == (quote['dest_zip'] or '')|trim else none %}
+  {% if quote['status'] == 'booked' and booking %}
+    {% if booking.local %}
+    <p class="note ok">Booked on the WBS truck{% if booking.truck %} ({{ booking.truck }}){% endif %}. Nothing was sent to Priority1.</p>
+    {% else %}
+    <p class="note ok">Booked with {{ booking.carrier }}{% if booking.sandbox %} in the Priority1 sandbox{% endif %}.</p>
+    {% endif %}
+    <table><tbody>
+      <tr><th>Shipment ID</th><td>{{ booking.shipment_id }}</td></tr>
+      <tr><th>Bill of lading</th><td>{{ booking.bol_number or 'not returned' }}</td></tr>
+      <tr><th>Pickup number</th><td>{{ booking.pickup_number or 'not returned' }}</td></tr>
+      <tr><th>Customer price</th><td>{{ money(booking.quoted_customer_price) }}</td></tr>
+      <tr><th>Estimated delivery</th><td>{{ booking.estimated_delivery or 'not returned' }}</td></tr>
+      {% if booking.bol_url %}<tr><th>Documents</th><td><a href="{{ booking.bol_url }}" rel="noopener noreferrer" target="_blank">Bill of lading</a>
+        {% if booking.pallet_label_url %} / <a href="{{ booking.pallet_label_url }}" rel="noopener noreferrer" target="_blank">Pallet labels</a>{% endif %}</td></tr>{% endif %}
+    </tbody></table>
+    {% for m in booking.messages %}<p class="muted">{{ m }}</p>{% endfor %}
+    <form method="post" action="{{ url_for('quotes.cancel', quote_id=quote['id']) }}" data-busy="Cancelling the booking..." data-busy-note="Please do not reload or close this page.">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <label class="check"><input type="checkbox" name="agree" value="1"> {% if booking.local %}Cancel this WBS truck booking{% else %}Cancel this booking with the carrier{% endif %}</label>
+      <button class="danger" type="submit">Cancel booking</button>
+    </form>
+  {% elif quote['status'] == 'cancelled' %}
+    <p class="note caution">This booking was cancelled.</p>
+  {% elif quote['status'] == 'book_unknown' %}
+    <p class="note stop">The last booking attempt did not come back clearly. Priority1 may already have this shipment, so this order will not be dispatched again. Check Priority1 for a shipment on this order before doing anything else.</p>
+  {% elif selected.carrier == 'WBS Truck' %}
+    <p>This books our truck at <strong>{{ money(selected.customer_price) }}</strong>. Priority1 is not called. The price stays available for comparison when no truck can take the load.</p>
+    {% if wbs_truck %}
+    <p>This goes on {{ wbs_truck }}.</p>
+    <form method="post" action="{{ url_for('quotes.book', quote_id=quote['id']) }}" data-busy="Booking the shipment..." data-busy-note="Please do not reload or close this page.">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="expect_cents" value="{{ (selected.customer_price * 100)|round|int }}">
+      <h3>Ship-to</h3>
+      <div class="grid">
+        <div class="field"><label for="company">Company</label><input id="company" name="company" type="text" value="{{ (customer['company'] or customer['name']) if customer else '' }}" required></div>
+        <div class="field"><label for="contact_name">Contact name</label><input id="contact_name" name="contact_name" type="text" value="{{ customer['contact_name'] if customer else '' }}" required></div>
+        <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="text" value="{{ customer['phone'] if customer else '' }}" required></div>
+        <div class="field"><label for="email">Email <span class="hint">optional</span></label><input id="email" name="email" type="email" value="{{ customer['email'] if customer else '' }}"></div>
+        <div class="field"><label for="line1">Street address</label><input id="line1" name="line1" type="text" value="{{ ship['line1'] if ship else '' }}" required></div>
+        <div class="field"><label for="line2">Suite or dock <span class="hint">optional</span></label><input id="line2" name="line2" type="text" value="{{ ship['line2'] if ship else '' }}"></div>
+        <div class="field"><label for="city">City</label><input id="city" name="city" type="text" value="{{ ship['city'] if ship else '' }}" required></div>
+        <div class="field"><label for="state">State</label><input id="state" name="state" type="text" maxlength="2" value="{{ ship['state'] if ship else '' }}" required></div>
+        <div class="field"><label for="ship_zip">ZIP</label><input id="ship_zip" type="text" value="{{ quote['dest_zip'] }}" readonly></div>
+      </div>
+      <label class="check"><input type="checkbox" name="agree" value="1" required>
+        <span>I checked the pallets and the WBS price and want to book our truck.</span></label>
+      <button type="submit">Book WBS Truck</button>
+    </form>
+    {% else %}
+    <p class="note stop">{{ wbs_block or 'No available truck can carry this load. The price stays for comparison until a suitable truck is available.' }}</p>
+    {% endif %}
+  {% elif pickup_expired %}
+    <p class="note stop">The pickup date has passed or is not a weekday. Get fresh rates for a new date before booking.</p>
+  {% elif not may_book %}
+    <p class="note stop">Booking is turned off here. This server only books in the Priority1 sandbox.</p>
+  {% else %}
+    {% if origin_missing %}
+      <p class="note stop">The ship-from details are incomplete. Add these to instance/origin.json, then reload: {{ origin_missing|join(', ') }}.</p>
+    {% endif %}
+    <p>Pickup {{ rates.pickup }} from ZIP {{ quote['origin_zip'] }}. Delivery
+      {% if delivery and delivery.date %}{{ delivery.date.isoformat() }}{% if delivery.estimated %} (estimated from transit days){% endif %}{% else %}date not available{% endif %}.
+      Delivery needs: {{ rates.accessorials|join(', ') if rates.accessorials else 'none' }}.</p>
+    <form method="post" action="{{ url_for('quotes.book', quote_id=quote['id']) }}" data-busy="Booking the shipment..." data-busy-note="Please do not reload or close this page.">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <input type="hidden" name="expect_cents" value="{{ (selected.customer_price * 100)|round|int }}">
+      <h3>Ship-to</h3>
+      <div class="grid">
+        <div class="field"><label for="company">Company</label><input id="company" name="company" type="text" value="{{ (customer['company'] or customer['name']) if customer else '' }}" required></div>
+        <div class="field"><label for="contact_name">Contact name</label><input id="contact_name" name="contact_name" type="text" value="{{ customer['contact_name'] if customer else '' }}" required></div>
+        <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" type="text" value="{{ customer['phone'] if customer else '' }}" required></div>
+        <div class="field"><label for="email">Email <span class="hint">optional</span></label><input id="email" name="email" type="email" value="{{ customer['email'] if customer else '' }}"></div>
+        <div class="field"><label for="line1">Street address</label><input id="line1" name="line1" type="text" value="{{ ship['line1'] if ship else '' }}" required></div>
+        <div class="field"><label for="line2">Suite or dock <span class="hint">optional</span></label><input id="line2" name="line2" type="text" value="{{ ship['line2'] if ship else '' }}"></div>
+        <div class="field"><label for="city">City</label><input id="city" name="city" type="text" value="{{ ship['city'] if ship else '' }}" required></div>
+        <div class="field"><label for="state">State</label><input id="state" name="state" type="text" maxlength="2" value="{{ ship['state'] if ship else '' }}" required></div>
+        <div class="field"><label for="ship_zip">ZIP</label><input id="ship_zip" type="text" value="{{ quote['dest_zip'] }}" readonly></div>
+      </div>
+      <div class="grid">
+        <div class="field"><label for="pickup_note">Note for the driver at pickup <span class="hint">optional</span></label><input id="pickup_note" name="pickup_note" type="text" maxlength="200"></div>
+        <div class="field"><label for="delivery_note">Note for delivery <span class="hint">optional</span></label><input id="delivery_note" name="delivery_note" type="text" maxlength="200"></div>
+      </div>
+      <p>Book {{ selected.carrier }} at a customer price of <strong>{{ money(selected.customer_price) }}</strong> (carrier cost {{ money(selected.final_cost) }}).</p>
+      <label class="check"><input type="checkbox" name="agree" value="1" required>
+        <span>I checked the pallets and the price and want to book this{% if sandbox %} in the Priority1 sandbox{% endif %}.</span></label>
+      <button type="submit" {{ 'disabled' if origin_missing }}>Book {{ selected.carrier }}{% if sandbox %} in sandbox{% endif %}</button>
+    </form>
+  {% endif %}
+</section>
+{% endif %}
+
+</aside>
+</div>
+
+{% if versions %}
+<section id="versions">
+  <h2>Price versions</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Version</th><th>Option</th><th class="num">Customer price</th><th>What changed</th><th>By</th></tr></thead>
+    <tbody>
+    {% for v in versions %}
+      <tr><td>{{ v.n }}</td><td>{{ v.carrier }}</td><td class="num">{{ money(v.price) }}</td><td>{{ v.changes or 'First price' if v.n == 1 else v.changes or 'Checked again, same order and pallets' }}</td><td>{{ v.by }}<span class="sub">{{ v.at|local_time }}</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+{% if events %}
+<section id="history">
+  <details>
+    <summary>History ({{ events|length }})</summary>
+    <ol class="log">
+      {% for e in events %}<li>{{ e['at']|local_time }}, {{ e['name'] or 'system' }}: {{ e['kind']|event_text(e['detail_json']) }}</li>{% endfor %}
+    </ol>
+  </details>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

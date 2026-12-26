@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if existing else 'Add' }} SKU{% endblock %}
+{% block content %}
+<section>
+  <h2>{{ 'Edit ' ~ form.get('sku') if existing else 'Add a SKU' }}</h2>
+  <form method="post" action="{{ url_for('skus.edit') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
+    <div class="grid">
+      <div class="field"><label for="sku">SKU</label><input id="sku" name="sku" type="text" value="{{ form.get('sku', '') or '' }}" required {{ 'readonly' if existing }}></div>
+      <div class="field"><label for="name">Name</label><input id="name" name="name" type="text" value="{{ form.get('name', '') or '' }}"></div>
+    </div>
+    <h3>1. How it is ordered</h3>
+    <div class="grid">
+      <div class="field"><label for="order_by">{% if wbs_profile %}The Odoo quantity counts{% else %}The order quantity counts{% endif %}</label>
+        <select id="order_by" name="order_by">{% for v, t in [('', 'Cases'), ('units', 'Single units'), ('packs', 'Whole packs')] %}<option value="{{ v }}" {{ 'selected' if (form.get('order_by') or '') == v }}>{{ t }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="unit_name">One unit is called <span class="hint">tray, can, end</span></label><input id="unit_name" name="unit_name" type="text" value="{{ form.get('unit_name', '') or '' }}"></div>
+      <div class="field"><label for="min_order_qty">Minimum order <span class="hint">in units; blank for none</span></label><input id="min_order_qty" name="min_order_qty" type="number" min="1" value="{{ form.get('min_order_qty', '') or '' }}"></div>
+      <div class="field"><label for="order_multiple">Sold in multiples of <span class="hint">in units; orders round up</span></label><input id="order_multiple" name="order_multiple" type="number" min="1" value="{{ form.get('order_multiple', '') or '' }}"></div>
+    </div>
+    <label class="check"><input type="checkbox" name="partial_pack_ok" value="1" {{ 'checked' if form.get('partial_pack_ok') in (1, '1', True) }}> A partial pack may ship (the builder boxes the leftover units)</label>
+    <h3>2. How it ships <span class="hint">one full pack</span></h3>
+    {% if wbs_profile %}<label class="check"><input type="checkbox" name="pallet_share" value="1" {{ 'checked' if form.get('pallet_share') in (1, '1', True) }}> Nested or flat item: a partial order takes its share of a full pallet. Enter the pallet as length and width, the full pallet height (wood pallet included) as height, the weight of one, and how many fit in Cases per pallet.</label>{% endif %}
+    <div class="grid">
+      <div class="field"><label for="pack_type">Pack type</label>
+        <select id="pack_type" name="pack_type">{% for v, t in [('', 'Case'), ('bundle', 'Bundle'), ('sleeve', 'Sleeve'), ('bag', 'Bag'), ('half pallet', 'Half pallet')] %}<option value="{{ v }}" {{ 'selected' if (form.get('pack_type') or '') == v }}>{{ t }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="units_per_case">Units in one full pack</label><input id="units_per_case" name="units_per_case" type="number" min="1" value="{{ '' if form.get('units_per_case') in (none, '') else form.get('units_per_case') }}"></div>
+      <div class="field"><label for="length_in">Pack length (in)</label><input id="length_in" name="length_in" type="number" step="any" min="0" required value="{{ form.get('length_in', '') or '' }}"></div>
+      <div class="field"><label for="width_in">Pack width (in)</label><input id="width_in" name="width_in" type="number" step="any" min="0" required value="{{ form.get('width_in', '') or '' }}"></div>
+      <div class="field"><label for="height_in">Pack height (in)</label><input id="height_in" name="height_in" type="number" step="any" min="0" required value="{{ form.get('height_in', '') or '' }}"></div>
+      <div class="field"><label for="weight_lb">Pack weight (lb)</label><input id="weight_lb" name="weight_lb" type="number" step="any" min="0" required value="{{ form.get('weight_lb', '') or '' }}"></div>
+    </div>
+    <h3>3. On a pallet <span class="hint">leave blank to let the builder work it out and warn</span></h3>
+    <div class="grid">
+      <div class="field"><label for="cases_per_pallet">Packs on a full pallet</label><input id="cases_per_pallet" name="cases_per_pallet" type="number" min="1" value="{{ form.get('cases_per_pallet', '') or '' }}"></div>
+      <div class="field"><label for="cases_per_layer">Packs per layer</label><input id="cases_per_layer" name="cases_per_layer" type="number" min="1" value="{{ form.get('cases_per_layer', '') or '' }}"></div>
+      <div class="field"><label for="pallet_length_in">Pallet length (in) <span class="hint">with width, or both blank</span></label><input id="pallet_length_in" name="pallet_length_in" type="number" step="any" min="0" value="{{ form.get('pallet_length_in', '') or '' }}"></div>
+      <div class="field"><label for="pallet_width_in">Pallet width (in)</label><input id="pallet_width_in" name="pallet_width_in" type="number" step="any" min="0" value="{{ form.get('pallet_width_in', '') or '' }}"></div>
+      <div class="field"><label for="nmfc_class">Freight class <span class="hint">blank uses density</span></label>
+        <select id="nmfc_class" name="nmfc_class">{% for c in classes %}<option value="{{ c }}" {{ 'selected' if (form.get('nmfc_class') or '') == c }}>{{ c or 'Use density' }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="orientation">Turning</label>
+        <select id="orientation" name="orientation">{% for o in orientations %}<option value="{{ o }}" {{ 'selected' if form.get('orientation') == o }}>{{ {'yaw_only': 'Turn flat only', 'fixed': 'Never turn', 'any': 'May tip onto a side'}[o] }}</option>{% endfor %}</select></div>
+    </div>
+    {% if preview %}
+    <h3>Saved full pallet</h3>
+    <p>{{ preview.packs }} packs = {{ '{:,}'.format(preview.units) }} units{% if preview.height_in %}, {{ '%g' % preview.height_in }} in tall{% endif %}, {{ '{:,.0f}'.format(preview.weight_lb) }} lb of product.</p>
+    {% for warning in preview.warnings %}<p class="note">{{ warning }}</p>{% endfor %}
+    {% endif %}
+    {% if wbs_profile %}
+    <h3>Can pallet version <span class="hint">SKUs that share one order code: half pallets (10 or 11 layers) and full height. Enter each version's own size and weight.</span></h3>
+    <div class="grid">
+      <div class="field"><label for="family">Order code <span class="hint">what the order line says</span></label><input id="family" name="family" type="text" value="{{ form.get('family', '') or '' }}"></div>
+      <div class="field"><label for="layer_count">Layers</label>
+        <select id="layer_count" name="layer_count">
+          <option value="" {{ 'selected' if (form.get('layer_count')|string) not in ('10', '11', '16', '20', '21') }}>Not a layer version</option>
+          <option value="10" {{ 'selected' if (form.get('layer_count')|string) == '10' }}>10 layers</option>
+          <option value="11" {{ 'selected' if (form.get('layer_count')|string) == '11' }}>11 layers</option>
+          {% for full in ('16', '20', '21') %}<option value="{{ full }}" {{ 'selected' if (form.get('layer_count')|string) == full }}>{{ full }} layers, full height</option>{% endfor %}
+        </select></div>
+    </div>
+    {% endif %}
+    <h3>Handling</h3>
+    <div class="field"><label for="cold_chain">Refrigeration <span class="hint">leave unset if you do not know. A product name is not a choice.</span></label>
+      <select id="cold_chain" name="cold_chain">
+        <option value="" {{ 'selected' if form.get('cold_chain') in (none, '', 'unknown', 'unset') }}>Not set</option>
+        <option value="refrigerated" {{ 'selected' if form.get('cold_chain') in (1, '1', 'refrigerated', 'cold', 'reefer') }}>Refrigerated</option>
+        <option value="dry" {{ 'selected' if form.get('cold_chain') in (0, '0', 'dry', 'dry freight', 'false', 'no') }}>Dry freight</option>
+      </select></div>
+    <label class="check"><input type="checkbox" name="fragile" value="1" {{ 'checked' if form.get('fragile') in (1, '1', True) }}> Fragile: nothing heavier may sit on it</label>
+    <label class="check"><input type="checkbox" name="stackable" value="1" {{ 'checked' if form.get('stackable', 1) in (1, '1', True) }}> Stackable: other cases may sit on it</label>
+    <label class="check"><input type="checkbox" name="upright_only" value="1" {{ 'checked' if form.get('upright_only') in (1, '1', True) }}> Upright only: never turn it at all</label>
+    <div class="actions"><button type="submit">Save SKU</button>
+      <a href="{{ next_url or url_for('skus.listing') }}">Cancel</a></div>
+  </form>
+</section>
+{% endblock %}

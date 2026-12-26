@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}New quote{% endblock %}
+{% block wrap_class %}wide{% endblock %}
+{% block content %}
+<h1 class="page-title">Quote freight</h1>
+<div class="home-columns">
+<section class="new-quote">
+  <h2>New quote</h2>
+  <form method="post" action="{{ url_for('quotes.create') }}" enctype="multipart/form-data" data-busy="Building pallets...">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    {% if wbs_profile %}
+    <div class="drop" data-drop>
+      <p>Drop an Odoo order PDF here, or choose a file. Reading it fills this form and does not start the quote.</p>
+      <input type="file" name="order_pdf" accept="application/pdf,.pdf">
+      <button type="button" class="quiet" data-read data-pdf-action="{{ url_for('quotes.read_pdf') }}">Read PDF</button>
+    </div>
+    {% endif %}
+    <div class="grid">
+      <div class="field"><label for="order_number">Order number {% if wbs_profile %}<span class="hint">SO or WBS</span>{% endif %}</label>
+        <input id="order_number" name="order_number" type="text" value="{{ form.get('order_number', '') }}" placeholder="{% if wbs_profile %}SO12345{% else %}PO-1001{% endif %}" required autofocus autocomplete="off"></div>
+      <div class="field"><label for="customer_name">Customer name</label>
+        <input id="customer_name" name="customer_name" type="text" list="customer-names" value="{{ form.get('customer_name', '') }}" required autocomplete="off">
+        <datalist id="customer-names">
+          {% for customer in customers %}<option value="{{ customer['name'] }}"></option>{% endfor %}
+        </datalist></div>
+    </div>
+    <div class="field"><label for="street">Street</label>
+        <input id="street" name="street" type="text" value="{{ form.get('street', '') }}" autocomplete="off"></div>
+    <div class="address">
+      <div class="field"><label for="city">City</label>
+        <input id="city" name="city" type="text" value="{{ form.get('city', '') }}" autocomplete="off"></div>
+      <div class="field"><label for="state">State</label>
+        <input id="state" name="state" type="text" value="{{ form.get('state', '') }}" autocomplete="off" maxlength="2"></div>
+      <div class="field"><label for="dest_zip">ZIP</label>
+        <input id="dest_zip" name="dest_zip" type="text" inputmode="numeric" value="{{ form.get('dest_zip', '') }}" placeholder="30301" autocomplete="off"></div>
+    </div>
+    <p class="hint">Leave ZIP blank to use the customer's saved ZIP.</p>
+    <div class="field"><label for="lines">Order lines <span class="hint">One per line: SKU, then cases.{% if wbs_profile %} A 12oz code with two layer versions can name the layer: CAN-12OZ 10 2.{% endif %}</span></label>
+      <textarea id="lines" name="lines" placeholder="{% if wbs_profile %}PAKTECH-4X6  12&#10;CANS-16OZ-24  40{% else %}BOX12  2{% endif %}" required>{{ form.get('lines', '') }}</textarea>
+      {% if wbs_profile %}<p class="hint">A unit count from an order PDF stays marked <code>units</code> until that SKU's units per case is saved.</p>{% endif %}</div>
+    <div class="grid">
+      <div class="field"><label for="needed_by">Needed by</label>
+        <input id="needed_by" name="needed_by" type="date" value="{{ form.get('needed_by', '') }}"></div>
+      <div class="field"><label class="check"><input type="checkbox" name="rush" value="1" {{ 'checked' if form.get('rush') == '1' }}>
+        <span>{% if wbs_profile %}Rush order: no piggyback, flag Robert and Doug{% else %}Rush order{% endif %}</span></label></div>
+    </div>
+    <button type="submit" class="big">Build pallets</button>
+  </form>
+</section>
+<section class="recent">
+  {% if attention %}
+  <h2>{% if wbs_profile %}For Robert and Doug{% else %}Needs dispatch{% endif %}</h2>
+  <ul class="quote-list">
+    {% for a in attention %}
+    <li><div>
+        <a class="order-link" href="{{ url_for('quotes.show', quote_id=a.id) }}#delivery">{{ a.order_number }}</a>
+        <span>{{ a.customer or '' }}</span>
+        <span class="sub">{{ a.dest_zip }} &middot; {{ 'needed by ' ~ a.needed_by if a.needed_by else 'no needed-by date' }}</span>
+      </div><span class="tag caution">{{ a.note }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <h2>Recent quotes and bookings</h2>
+  <form class="search-row" method="get" action="{{ url_for('quotes.home') }}">
+    <input id="q" name="q" type="text" value="{{ search }}" aria-label="Search by order number, customer, ZIP, carrier, BOL, or shipment id" placeholder="Order, customer, ZIP, carrier, BOL">
+    <button type="submit" class="quiet">Search</button>
+  </form>
+  {% if search %}
+  <p class="muted">{{ recent|length }} match{{ 'es' if recent|length != 1 }} for “{{ search }}”.</p>
+  {% endif %}
+  {% if recent %}
+  <ul class="quote-list">
+    {% for q in recent %}
+    <li>
+      <div>
+        <a class="order-link" href="{{ url_for('quotes.show', quote_id=q['id']) }}">{{ q['order_number'] }}</a>
+        <span>{{ q['customer'] or '' }}</span>
+        <span class="sub">{% if q['city'] %}{{ q['city'] }} {% endif %}{{ q['dest_zip'] }} &middot; {{ q['order_kind']|capitalize }}</span>
+        <span class="sub">{{ q['created_at']|local_time }} &middot; {{ q['creator'] }}</span>
+      </div>
+      <span class="tag {{ {'booked': 'ok', 'confirmed': 'caution', 'booking': 'caution', 'book_unknown': 'stop', 'cancelled': 'stop'}.get(q['status'], '') }}">{{ status_text.get(q['status'], q['status']) }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif search %}
+  <p class="muted">No quotes or bookings match that search.</p>
+  {% else %}
+  <p class="muted">No quotes yet. Enter an order to start one.</p>
+  {% endif %}
+</section>
+</div>
+{% endblock %}
